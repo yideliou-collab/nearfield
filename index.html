@@ -358,7 +358,7 @@ body[data-direct="1"] #directBox{display:block}
 <h2 id="popName"></h2><strong id="popModel"></strong><div class="part-reading" id="popReading"></div>
 <div class="links"><button id="popFocus" data-ico="focus" class="small">聚焦</button><button id="popHide" class="small" data-ico="hide">隱藏</button><a id="popSource" target="_blank" rel="noopener noreferrer" title="需網路連線">原廠資料 ↗</a></div>
 </div>
-<div id="toast" hidden></div><div id="loading">正在載入離線模型…</div>
+<div id="toast" role="status" hidden></div><div id="loading">正在載入離線模型…</div>
 </div>
 <aside>
 <div id="station">
@@ -613,7 +613,23 @@ input[type=range]{width:100%;appearance:none;margin:7px 0 0;height:16px;backgrou
 <p>回光從移動後的焦點反推至固定入口面。取主光線與 96 條邊緣光線的最大偏差。單程幾何長度改變 ΔX − ΔY + ΔZ，往返加倍。僅含這段模組，無上游干涉儀。</p>
 <p>折鏡以 Ø12.7 mm 保護鋁鏡示意。滑台與鏡筒以幾何圖形建立，未模擬微分頭與鎖固件的內部作動。轉接板與鏡座為自製設計，未做振動實測或模態分析。幾何誤差不代表實機精度。</p></details></section>
 </aside></main></template>
-<script>window.addEventListener('error',e=>{const l=document.getElementById('loading');l.hidden=false;l.textContent='無法顯示模型，請使用支援 WebGL 2 的新版瀏覽器。\n'+e.message})</script>
+<script>
+function reportViewerError(error){
+ const loading=document.getElementById('loading'),detail=error?.message||String(error);
+ if(!loading.hidden){
+  loading.textContent=(/creating WebGL context|WebGL 2 (?:is )?not supported/i.test(detail)?
+   '無法建立 WebGL 2 繪圖環境，請檢查瀏覽器的硬體加速設定。':'模型載入失敗。')+'\n'+detail;
+  return
+ }
+ // Keep the controls usable after a runtime error. The browser logs the stack.
+ const message=document.getElementById('toast');
+ message.textContent='操作發生錯誤。'+detail;message.hidden=false;
+ clearTimeout(reportViewerError.timer);
+ reportViewerError.timer=setTimeout(()=>{if(message.textContent==='操作發生錯誤。'+detail)message.hidden=true},6000)
+}
+window.addEventListener('error',e=>reportViewerError(e.error||e.message));
+window.addEventListener('unhandledrejection',e=>reportViewerError(e.reason));
+</script>
 <script>/*
 The MIT License
 
@@ -3992,26 +4008,34 @@ function visibility(){
  updateFurniture();
  renderer.shadowMap.needsUpdate=true;dirty=true
 }
-function fit(id='all',keep=false){
- if(!keep)benchStop();
+function fit(id='all'){
+ const ww=frame.clientWidth,hh=frame.clientHeight;
+ if(!ww||!hh)return;
+ camera.left=-ww/2;camera.right=ww/2;camera.top=hh/2;camera.bottom=-hh/2;
+ // A manually positioned camera has no part to frame. Preserve its pose and
+ // keep the same span on the shorter side, even across repeated resizes.
+ if(id==='custom'){
+  if(lastW&&lastH)camera.zoom*=Math.min(ww,hh)/Math.min(lastW,lastH);
+  camera.updateProjectionMatrix();camera.updateMatrixWorld();dirty=true;
+  return
+ }
+ benchStop();
  $('armLabel').hidden=direct()||!!S.scope||!['top','relay','side','stage','focus'].includes(id);
- if(!keep){local=['dual','film','stage','side','focus','rotary','receiver','relay','beam','gate','wave','microscope','scopeRoute'].includes(id)?id:'';visibility();frame.classList.toggle('local',!!local)}
+ local=['dual','film','stage','side','focus','rotary','receiver','relay','beam','gate','wave','microscope','scopeRoute'].includes(id)?id:'';visibility();frame.classList.toggle('local',!!local);
  frame.classList.toggle('station',local==='dual');
  updateScopeView(id);
  let [pos,dir,w,h]=({port:[[-16,-88,82],[0,-.000001,1],476,298],dual:[[399,39,53],[.42,-1.24,.91],624,445],film:[[X,Y-48,128],[.68,-1.05,.79],137,102],microscope:[[36,-77,65],[.32,-1,1.92],373,235],scopeRoute:DUAL.p?[[191,-38,84],[.17,-1.26,2.55],650,379]:[[288,36,93],[.18,-1.1,1.9],930,501],gate:[[dmX-20,Y,68],[-.39,-1,.89],175,154],wave:[[B,715,76],[.36,-1,.22],110,106],beam:[[beX,Y,72],[.105,-1,.245],215,113],all:[[-450,358,41],[.31,-1.05,1.53],2550,1630],top:[[-450,358,48],[0,-.00001,1],2500,1340],lab:[[275,55,20],[0,-.00001,1],4200,2040],room:[[275,55,20],[.32,-1.7,1.42],4150,2600],wiring:[[798,-160,28],[.27,-1.25,1.86],845,570],receiver:[[-375,-135,60],[.035,-.64,1.79],1360,395],rotary:[[A+71+S.x,Y-48+S.y,147+S.z],[.3,-1,.57],87,67],stage:[[A+78,Y-36,83],[-1.14,-1.67,.92],365,255],relay:[[A+87,Y-20,114],[-.97,-1.70,.90],387,207],focus:[[X+S.x,Y-48+S.y+(DUAL.p?0:9),147+S.z-5],[-1,-.43,.14],44,33],side:[[A+82,Y-38,84],[0,-1,.00001],370,198]})[id]||[];
  if(['rotary','stage','relay','focus','side'].includes(id))pos[0]+=DUAL.x;
  if(!pos){let b=selectedBox(id);let d=Math.max(...b.getSize(v()).toArray());pos=b.getCenter(v()).toArray();dir=[.65,-1.2,.78];w=h=Math.max(65,d*1.55)}
- let ww=frame.clientWidth,hh=frame.clientHeight,margin=hh<530?132:200;
+ const margin=hh<530?132:200;
  let scale=Math.max(w/(ww*(id==='all'?.975:.90)),h/(hh-Math.min(margin,hh*.34)));
- camera.left=-ww/2;camera.right=ww/2;camera.top=hh/2;camera.bottom=-hh/2;
- if(!keep){camera.zoom=1/scale;orbit.target.copy(labFrame(v(...pos)));camera.position.copy(orbit.target).addScaledVector(v(...dir).normalize(),2200);preset=id}
- else camera.zoom*=Math.min(ww/lastW,hh/lastH);
+ camera.zoom=1/scale;orbit.target.copy(labFrame(v(...pos)));camera.position.copy(orbit.target).addScaledVector(v(...dir).normalize(),2200);preset=id;
  camera.updateProjectionMatrix();orbit.update();camera.updateMatrixWorld();dirty=true;
  for(let b of $('views').children)b.classList.toggle('on',b.dataset.view===id);
- if(!keep)benchView(id,ww,hh)
+ benchView(id,ww,hh)
 }
 let lastW,lastH;
-function resize(){const w=frame.clientWidth,h=frame.clientHeight;if(!w||!h)return;renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(w,h,false);fit(preset,lastW&&preset==='custom');lastW=w;lastH=h}
+function resize(){const w=frame.clientWidth,h=frame.clientHeight;if(!w||!h)return;renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(w,h,false);fit(preset);lastW=w;lastH=h}
 function project(p){labFrame(p).project(camera);return [(p.x+1)*lastW*.5,(1-p.y)*lastH*.5]}
 function drawTriad(){
  const c=$('triad').getContext('2d');c.clearRect(0,0,180,180);c.save();c.scale(2,2);c.translate(45,45);c.lineWidth=2;c.font='bold 11px Arial';c.textAlign='center';c.textBaseline='middle';
@@ -6696,5 +6720,5 @@ if(START===4)await showXYZ();
 
 if(START===8)runOptics('tip');
 
-})().catch(e=>{console.error(e);const l=document.getElementById('loading');l.hidden=false;l.textContent='模型載入失敗。請使用支援 WebGL 2 的最新版 Chrome、Edge、Firefox 或 Safari。\n'+e.message});
+})().catch(e=>{console.error(e);reportViewerError(e)});
 </script></body></html>
